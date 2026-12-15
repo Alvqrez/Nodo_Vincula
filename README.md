@@ -2,9 +2,11 @@
 
 Aplicación de seguimiento de residencias profesionales del Instituto Tecnológico de Veracruz. El residente entrega reportes y consulta su avance.
 
+El proyecto tiene un único cliente web en `web/` y una API en `backend/`. Cada carpeta tiene sus propias dependencias. Puedes ejecutar la web sin instalar Expo.
+
 ## Ver la demo
 
-En PowerShell, desde la raíz del repositorio:
+Con Node.js 22 instalado, abre PowerShell en la raíz del repositorio. Ejecuta `npm.cmd ci` al preparar el proyecto o cuando cambie el archivo de bloqueo de dependencias.
 
 ```powershell
 cd .\web
@@ -21,8 +23,19 @@ Abre la dirección que Vite muestra en `Local:` y añade `/prototipo/residente`.
 | [web/](web/) | Cliente web con React, TypeScript y Vite. La pantalla «Mi residencia» destaca el siguiente paso del expediente. |
 | [backend/](backend/) | API Express, avisos mediante Socket.IO y conexión a MySQL con `mysql2`. |
 | [backend/schema.sql](backend/schema.sql) y [backend/migrations/](backend/migrations/) | Esquema inicial y cambios incrementales de la base. |
+| [doc/adr/](doc/adr/) | Registros de decisiones de arquitectura. |
 
-La web tiene pantallas para entregas y seguimiento del residente, además de calendario, perfil y avisos. Los módulos principales de asesor y Vinculación siguen en rediseño en la web. El alta de cuentas, la gestión de empresas, las asignaciones y la revisión de entregas requieren nuevas pantallas. La API conserva estas operaciones. El cliente anterior se puede consultar en la etiqueta `backup/pre-eliminacion-expo`.
+## Funciones disponibles por rol
+
+Todos los roles tienen acceso a calendario, perfil y avisos.
+
+| Rol | Estado de la interfaz web |
+| --- | --- |
+| Residente | Puede consultar su avance, registrar la fuente del proyecto y entregar reportes. |
+| Asesor | Las pantallas de proyectos y revisión de entregas están en rediseño. |
+| Jefatura de Vinculación | Quedan pendientes las pantallas de administración de cuentas, empresas, proyectos, asignaciones, seguimiento, fuentes y estadísticas. |
+
+La API conserva las operaciones de asesor y Jefatura. Para consultar cómo las implementaba el cliente Expo retirado, revisa la [versión anterior en GitHub](https://github.com/Alvqrez/Nodo_Vincula/tree/backup/pre-eliminacion-expo).
 
 ## Cómo leer el código
 
@@ -38,7 +51,7 @@ La web tiene pantallas para entregas y seguimiento del residente, además de cal
 
 En la descarga, fíjate en las dos preguntas que hace el servidor. Primero valida la sesión para saber quién pide el archivo. Después consulta el expediente para comprobar si esa persona puede abrir ese reporte. Los comentarios al inicio de los archivos y junto a estos bloques sirven como puntos de referencia durante la lectura.
 
-### Dónde buscar dentro de cada cliente
+### Dónde buscar en la web y el servidor
 
 - **Web Vite** · [app/](web/src/app/) contiene el acceso, la navegación y las rutas autenticadas. [pantallas/](web/src/pantallas/) contiene las vistas. [lib/](web/src/lib/) reúne las peticiones y los datos compartidos. [landing/](web/src/landing/) es la portada y [prototipo/](web/src/prototipo/) es la demo con datos ficticios.
 - **Servidor** · [routes/](backend/routes/) define las operaciones HTTP. [middleware.js](backend/middleware.js) verifica sesión y rol. [middleware/](backend/middleware/) valida datos de entrada. [utils/](backend/utils/) comparte reglas y operaciones entre rutas. [test/](backend/test/) verifica comportamientos con datos simulados.
@@ -79,9 +92,26 @@ Usa Node.js 22 y MySQL 8.0. Prepara una instancia aislada de MySQL con datos fic
 
    Ejecuta `node seedVacia.js` una sola vez en esa base vacía para crear las cuentas ficticias. El encabezado de [seedVacia.js](backend/seedVacia.js) identifica las cuentas de laboratorio.
 
-3. Desde `backend`, ejecuta `npm.cmd start`. En otra terminal, `Invoke-RestMethod http://localhost:3001/api/health` comprueba que Express responde. Inicia sesión y guarda una entrega de prueba para comprobar también la conexión a MySQL.
+### Arranque diario
 
-4. Para el residente, inicia Vite desde `web/` como se indica en «Ver la demo» y abre `/acceso`. El cliente web apunta a `http://localhost:3001` en local. Para usar otro servidor, configura `VITE_API_URL` en `web/.env.local` con la URL base de la API.
+Con las dependencias de ambos paquetes instaladas y la base preparada, abre dos terminales de PowerShell en la raíz del repositorio.
+
+**Terminal 1 · API**
+
+```powershell
+npm.cmd --prefix backend start
+```
+
+**Terminal 2 · Web**
+
+```powershell
+Invoke-RestMethod http://localhost:3001/api/health
+npm.cmd --prefix web run dev -- --host 127.0.0.1
+```
+
+La consulta a `/api/health` comprueba que Express responde. Abre la dirección que muestra Vite y añade `/acceso`. Inicia sesión con una cuenta de residente y guarda una entrega de prueba para comprobar la conexión a MySQL.
+
+El cliente web apunta a `http://localhost:3001` en local. Para usar otro servidor, configura `VITE_API_URL` en `web/.env.local` con la URL base de la API.
 
 ### Acceso mediante NODO
 
@@ -117,6 +147,6 @@ Desde la raíz, con las dependencias del backend instaladas:
 node --test backend/test/acceso.test.js
 ```
 
-Desde `web`, ejecuta `npm.cmd run build`. Las pruebas automatizadas usan una base simulada. Para validar todo el circuito, usa MySQL de prueba y valida la entrega y descarga con una cuenta de residente. La revisión del asesor requiere probar directamente la API.
+Desde `web`, ejecuta `npm.cmd run build`. Las pruebas automatizadas usan una base simulada. Con MySQL de prueba, verifica la entrega y descarga con una cuenta de residente. La revisión del asesor requiere probar directamente la API.
 
 Proyecto de uso académico interno del Departamento de Sistemas del TecNM. Pulido editorial con [Unslop, de Damir Sokolovsky](https://heydamir.design/unslop).
