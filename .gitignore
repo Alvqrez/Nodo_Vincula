@@ -33,3 +33,6 @@ uploads/
 *.tsbuildinfo
 
 /logs/
+
+# ── IDEs y editores ─────────────────────────────────────────────────────────────
+.vscode/
