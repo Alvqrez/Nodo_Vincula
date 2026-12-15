@@ -4,14 +4,37 @@ Aplicación de seguimiento de residencias profesionales del Instituto Tecnológi
 
 El proyecto tiene un único cliente web en `web/` y una API en `backend/`. Cada carpeta tiene sus propias dependencias. Puedes ejecutar la web sin instalar Expo.
 
+## Elegir una terminal
+
+Para preparar esta guía se usó PowerShell en Windows. También puedes usar Git Bash o una terminal de Linux en WSL. Los ejemplos parten de la raíz del repositorio salvo que se indique otra carpeta.
+
+| Operación | PowerShell | Git Bash o WSL |
+| --- | --- | --- |
+| Entrar en la carpeta web | `cd .\web` | `cd web` |
+| Instalar las dependencias de la carpeta actual | `npm.cmd ci` | `npm ci` |
+| Compilar desde la carpeta web | `npm.cmd run build` | `npm run build` |
+| Comprobar que la API responde | `Invoke-RestMethod http://localhost:3001/api/health` | `curl -fsS http://localhost:3001/api/health` |
+
+En Git Bash puedes usar Node.js y npm instalados en Windows. En WSL instala Node.js y npm dentro de la distribución de Linux. Si alternas entre Windows y WSL en la misma carpeta, vuelve a ejecutar `npm ci` en cada paquete que uses para instalar las dependencias de la plataforma correspondiente.
+
 ## Ver la demo
 
-Con Node.js 22 instalado, abre PowerShell en la raíz del repositorio. Ejecuta `npm.cmd ci` al preparar el proyecto o cuando cambie el archivo de bloqueo de dependencias.
+Usa Node.js 22. Ejecuta el paso de instalación al preparar el proyecto o cuando cambie `package-lock.json`.
+
+**PowerShell**
 
 ```powershell
 cd .\web
 npm.cmd ci
 npm.cmd run dev -- --host 127.0.0.1
+```
+
+**Git Bash o WSL**
+
+```bash
+cd web
+npm ci
+npm run dev -- --host 127.0.0.1
 ```
 
 Abre la dirección que Vite muestra en `Local:` y añade `/prototipo/residente`. Puedes explorar «Mi residencia» y cambiar de escenario con datos ficticios. La demo funciona sin iniciar sesión ni configurar MySQL.
@@ -84,9 +107,9 @@ Usa Node.js 22 y MySQL 8.0. Prepara una instancia aislada de MySQL con datos fic
    NODE_ENV=development
    ```
 
-2. Desde `backend`, ejecuta `npm.cmd ci` e importa el esquema con una cuenta que pueda crear la base de laboratorio. Este comando se ejecuta en PowerShell y pide la contraseña de MySQL:
+2. Desde `backend`, instala las dependencias con `npm.cmd ci` en PowerShell o `npm ci` en Git Bash o WSL. El siguiente comando funciona en las tres terminales con el cliente MySQL instalado y pide la contraseña de MySQL:
 
-   ```powershell
+   ```sh
    mysql -u root -p -e "source schema.sql"
    ```
 
@@ -94,19 +117,36 @@ Usa Node.js 22 y MySQL 8.0. Prepara una instancia aislada de MySQL con datos fic
 
 ### Arranque diario
 
-Con las dependencias de ambos paquetes instaladas y la base preparada, abre dos terminales de PowerShell en la raíz del repositorio.
+Con las dependencias de ambos paquetes instaladas y la base preparada, abre dos terminales en la raíz del repositorio. Elige el bloque correspondiente a tu terminal en cada paso y deja la API en ejecución.
 
 **Terminal 1 · API**
+
+PowerShell
 
 ```powershell
 npm.cmd --prefix backend start
 ```
 
+Git Bash o WSL
+
+```bash
+npm --prefix backend start
+```
+
 **Terminal 2 · Web**
+
+PowerShell
 
 ```powershell
 Invoke-RestMethod http://localhost:3001/api/health
 npm.cmd --prefix web run dev -- --host 127.0.0.1
+```
+
+Git Bash o WSL
+
+```bash
+curl -fsS http://localhost:3001/api/health
+npm --prefix web run dev -- --host 127.0.0.1
 ```
 
 La consulta a `/api/health` comprueba que Express responde. Abre la dirección que muestra Vite y añade `/acceso`. Inicia sesión con una cuenta de residente y guarda una entrega de prueba para comprobar la conexión a MySQL.
@@ -121,7 +161,7 @@ La integración usa un código de un solo uso, que el backend canjea servidor a 
 
 Para una base existente usa el ejecutor de migraciones desde `backend`:
 
-```powershell
+```sh
 node migrations/run.js migrations/20261121_01_horas_residencia.sql
 ```
 
@@ -143,10 +183,10 @@ La pantalla Seguimiento reúne los requisitos de inicio, la duración y la refer
 
 Desde la raíz, con las dependencias del backend instaladas:
 
-```powershell
+```sh
 node --test backend/test/acceso.test.js
 ```
 
-Desde `web`, ejecuta `npm.cmd run build`. Las pruebas automatizadas usan una base simulada. Con MySQL de prueba, verifica la entrega y descarga con una cuenta de residente. La revisión del asesor requiere probar directamente la API.
+Desde `web`, ejecuta `npm.cmd run build` en PowerShell o `npm run build` en Git Bash o WSL. Las pruebas automatizadas usan una base simulada. Con MySQL de prueba, verifica la entrega y descarga con una cuenta de residente. La revisión del asesor requiere probar directamente la API.
 
 Proyecto de uso académico interno del Departamento de Sistemas del TecNM. Pulido editorial con [Unslop, de Damir Sokolovsky](https://heydamir.design/unslop).
