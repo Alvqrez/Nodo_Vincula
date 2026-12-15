@@ -31,18 +31,11 @@ const isDev = process.env.NODE_ENV !== "production";
 
 const allowedOrigins = process.env.CORS_ORIGINS
   ? process.env.CORS_ORIGINS.split(",").map((o) => o.trim())
-  : isDev
-    ? [
-        "http://localhost:8081",
-        "http://localhost:19006",
-        "http://localhost:3000",
-        "http://localhost:8082",
-      ]
-    : [];
+  : [];
 
 // La configuración distingue los orígenes de desarrollo de los autorizados explícitamente en producción.
 function isOriginAllowed(origin) {
-  if (!origin) return true; // Peticiones sin origin (móvil nativo, Postman)
+  if (!origin) return true; // Peticiones sin origin
   if (isDev) {
     if (origin.includes("localhost")) return true;
     if (origin.includes("127.0.0.1")) return true;

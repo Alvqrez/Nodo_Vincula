@@ -18,7 +18,6 @@ const ASESOR_ASIGNADO = `EXISTS (
     )
   )
 )`;
-
 async function usuarioActivo(id) {
   const [[usuario]] = await db.execute(
     "SELECT id, rol FROM usuarios WHERE id = ? AND activo = TRUE",

@@ -1,15 +1,40 @@
 # Nodo Vincula
 
-Aplicación de seguimiento de residencias profesionales del Instituto Tecnológico de Veracruz. El residente entrega reportes y consulta su avance. El asesor revisa las entregas de sus residentes asignados. Vinculación gestiona empresas, proyectos y asignaciones.
+Aplicación de seguimiento de residencias profesionales del Instituto Tecnológico de Veracruz. El residente entrega reportes y consulta su avance.
+
+El proyecto tiene un único cliente web en `web/` y una API en `backend/`. Cada carpeta tiene sus propias dependencias. Puedes ejecutar la web sin instalar Expo.
+
+## Elegir una terminal
+
+Para preparar esta guía se usó PowerShell en Windows. También puedes usar Git Bash o una terminal de Linux en WSL. Los ejemplos parten de la raíz del repositorio salvo que se indique otra carpeta.
+
+| Operación | PowerShell | Git Bash o WSL |
+| --- | --- | --- |
+| Entrar en la carpeta web | `cd .\web` | `cd web` |
+| Instalar las dependencias de la carpeta actual | `npm.cmd ci` | `npm ci` |
+| Compilar desde la carpeta web | `npm.cmd run build` | `npm run build` |
+| Comprobar que la API responde | `Invoke-RestMethod http://localhost:3001/api/health` | `curl -fsS http://localhost:3001/api/health` |
+
+En Git Bash puedes usar Node.js y npm instalados en Windows. En WSL instala Node.js y npm dentro de la distribución de Linux. Si alternas entre Windows y WSL en la misma carpeta, vuelve a ejecutar `npm ci` en cada paquete que uses para instalar las dependencias de la plataforma correspondiente.
 
 ## Ver la demo
 
-En PowerShell, desde la raíz del repositorio:
+Usa Node.js 22. Ejecuta el paso de instalación al preparar el proyecto o cuando cambie `package-lock.json`.
+
+**PowerShell**
 
 ```powershell
 cd .\web
 npm.cmd ci
 npm.cmd run dev -- --host 127.0.0.1
+```
+
+**Git Bash o WSL**
+
+```bash
+cd web
+npm ci
+npm run dev -- --host 127.0.0.1
 ```
 
 Abre la dirección que Vite muestra en `Local:` y añade `/prototipo/residente`. Puedes explorar «Mi residencia» y cambiar de escenario con datos ficticios. La demo funciona sin iniciar sesión ni configurar MySQL.
@@ -19,11 +44,21 @@ Abre la dirección que Vite muestra en `Local:` y añade `/prototipo/residente`.
 | Ruta | Qué contiene |
 | --- | --- |
 | [web/](web/) | Cliente web con React, TypeScript y Vite. La pantalla «Mi residencia» destaca el siguiente paso del expediente. |
-| [App.js](App.js) y [src/](src/) | Cliente React Native con Expo 54. Incluye las vistas operativas de asesor y Vinculación. |
 | [backend/](backend/) | API Express, avisos mediante Socket.IO y conexión a MySQL con `mysql2`. |
 | [backend/schema.sql](backend/schema.sql) y [backend/migrations/](backend/migrations/) | Esquema inicial y cambios incrementales de la base. |
+| [doc/adr/](doc/adr/) | Registros de decisiones de arquitectura. |
 
-La web tiene pantallas para entregas y seguimiento del residente, además de calendario, perfil y avisos. Los módulos principales de asesor y Vinculación siguen en rediseño en la web. Para probar esas operaciones, abre el cliente Expo.
+## Funciones disponibles por rol
+
+Todos los roles tienen acceso a calendario, perfil y avisos.
+
+| Rol | Estado de la interfaz web |
+| --- | --- |
+| Residente | Puede consultar su avance, registrar la fuente del proyecto y entregar reportes. |
+| Asesor | Las pantallas de proyectos y revisión de entregas están en rediseño. |
+| Jefatura de Vinculación | Quedan pendientes las pantallas de administración de cuentas, empresas, proyectos, asignaciones, seguimiento, fuentes y estadísticas. |
+
+La API conserva las operaciones de asesor y Jefatura. Para consultar cómo las implementaba el cliente Expo retirado, revisa la [versión anterior en GitHub](https://github.com/Alvqrez/Nodo_Vincula/tree/backup/pre-eliminacion-expo).
 
 ## Cómo leer el código
 
@@ -32,7 +67,6 @@ La web tiene pantallas para entregas y seguimiento del residente, además de cal
 | Acción | Flujo de lectura |
 | --- | --- |
 | Abrir la web | [web/index.html](web/index.html) → [main.tsx](web/src/main.tsx) → [App.tsx](web/src/App.tsx) → [AppRoutes.tsx](web/src/app/AppRoutes.tsx) |
-| Abrir Expo | [index.js](index.js) → [App.js](App.js) → [vistas por rol](src/roles/) |
 | Entrar con una cuenta en la web | [Acceso.tsx](web/src/app/Acceso.tsx) → [sesión web](web/src/lib/session.tsx) → [ruta de autenticación](backend/routes/auth.js) |
 | Entregar un reporte | [folio y selector de archivo](web/src/pantallas/residente/piezas.tsx) → [datos del expediente](web/src/pantallas/residente/reportes.tsx) → [ruta del residente](backend/routes/residente.js) |
 | Abrir un reporte | [cliente de archivos](web/src/lib/api.ts) → [descarga autorizada](backend/routes/descargas.js) → [conexión a MySQL](backend/db.js) y archivo guardado |
@@ -40,9 +74,8 @@ La web tiene pantallas para entregas y seguimiento del residente, además de cal
 
 En la descarga, fíjate en las dos preguntas que hace el servidor. Primero valida la sesión para saber quién pide el archivo. Después consulta el expediente para comprobar si esa persona puede abrir ese reporte. Los comentarios al inicio de los archivos y junto a estos bloques sirven como puntos de referencia durante la lectura.
 
-### Dónde buscar dentro de cada cliente
+### Dónde buscar en la web y el servidor
 
-- **Expo** · [components/](src/components/) contiene las piezas reutilizables. [screens/](src/screens/) contiene pantallas completas. [roles/](src/roles/) organiza la navegación por cuenta. [context/](src/context/) comparte datos como la sesión y los reportes. [mobile/](src/mobile/) agrupa la adaptación para pantallas pequeñas.
 - **Web Vite** · [app/](web/src/app/) contiene el acceso, la navegación y las rutas autenticadas. [pantallas/](web/src/pantallas/) contiene las vistas. [lib/](web/src/lib/) reúne las peticiones y los datos compartidos. [landing/](web/src/landing/) es la portada y [prototipo/](web/src/prototipo/) es la demo con datos ficticios.
 - **Servidor** · [routes/](backend/routes/) define las operaciones HTTP. [middleware.js](backend/middleware.js) verifica sesión y rol. [middleware/](backend/middleware/) valida datos de entrada. [utils/](backend/utils/) comparte reglas y operaciones entre rutas. [test/](backend/test/) verifica comportamientos con datos simulados.
 - **Datos** · [schema.sql](backend/schema.sql) define las tablas iniciales. [migrations/](backend/migrations/) actualiza bases que ya existen. [seed.js](backend/seed.js) y [seedVacia.js](backend/seedVacia.js) cargan datos ficticios en una base preparada.
@@ -51,17 +84,15 @@ En la descarga, fíjate en las dos preguntas que hace el servidor. Primero valid
 
 | Archivo o carpeta | Papel en el proyecto |
 | --- | --- |
-| `package.json` y `package-lock.json` | Cada paquete declara sus comandos y dependencias en el primero. npm mantiene las versiones exactas en el segundo. Hay un par en la raíz, otro en `backend/` y otro en `web/`. |
-| `app.json` y `recursos_visuales/` | Expo lee en `app.json` los nombres y rutas del icono, la imagen de arranque y el favicon. Los archivos de imagen viven en `recursos_visuales/`. |
-| `babel.config.js` | Configura la transformación de Expo y la lectura de las variables permitidas a través de `@env`. |
-| `tsconfig.json` y `web/tsconfig.json` | La raíz hereda la configuración de Expo. La web define su revisión estricta y el alcance de archivos de TypeScript. |
-| `public/` y `web/public/` | La primera contiene el HTML de Expo Web. La segunda contiene recursos públicos de la web Vite. |
+| `package.json` y `package-lock.json` | Cada paquete declara sus comandos y dependencias en el primero. npm mantiene las versiones exactas en el segundo. Cada carpeta, `backend/` y `web/`, tiene su propio par. |
+| `web/tsconfig.json` | Configuración de TypeScript del cliente web. |
+| `web/public/` | Recursos públicos de Vite. |
 | `node_modules/`, `logs/` y `backend/uploads/` | Contienen dependencias instaladas, registros del servidor y archivos subidos. Se generan o se llenan durante la instalación y el uso. |
 | `.gitignore` | Define qué archivos locales quedan fuera de Git, como variables de entorno, dependencias, logs y reportes subidos. |
 
-## Ejecutar el flujo completo
+## Ejecutar la web con la API
 
-Usa Node.js compatible con Expo 54 y MySQL 8.0. Prepara una instancia aislada de MySQL con datos ficticios. **El esquema inicial ejecuta `DROP DATABASE IF EXISTS vinculatec`.** Úsalo únicamente para preparar una instancia de prueba vacía.
+Usa Node.js 22 y MySQL 8.0. Prepara una instancia aislada de MySQL con datos ficticios. **El esquema inicial ejecuta `DROP DATABASE IF EXISTS vinculatec`.** Úsalo únicamente para preparar una instancia de prueba vacía.
 
 1. En `backend/.env`, configura la conexión y un secreto exclusivo de tu entorno:
 
@@ -76,19 +107,51 @@ Usa Node.js compatible con Expo 54 y MySQL 8.0. Prepara una instancia aislada de
    NODE_ENV=development
    ```
 
-2. Desde `backend`, importa el esquema con una cuenta que pueda crear la base de laboratorio. Este comando se ejecuta en PowerShell y pide la contraseña de MySQL:
+2. Desde `backend`, instala las dependencias con `npm.cmd ci` en PowerShell o `npm ci` en Git Bash o WSL. El siguiente comando funciona en las tres terminales con el cliente MySQL instalado y pide la contraseña de MySQL:
 
-   ```powershell
+   ```sh
    mysql -u root -p -e "source schema.sql"
    ```
 
-   Ejecuta `npm.cmd ci` y luego `node seedVacia.js` una sola vez en esa base vacía para crear las cuentas ficticias. El encabezado de [seedVacia.js](backend/seedVacia.js) identifica las cuentas de laboratorio.
+   Ejecuta `node seedVacia.js` una sola vez en esa base vacía para crear las cuentas ficticias. El encabezado de [seedVacia.js](backend/seedVacia.js) identifica las cuentas de laboratorio.
 
-3. Desde `backend`, ejecuta `npm.cmd start`. En otra terminal, `Invoke-RestMethod http://localhost:3001/api/health` comprueba que Express responde. Inicia sesión y guarda una entrega de prueba para comprobar también la conexión a MySQL.
+### Arranque diario
 
-4. Para el residente, inicia Vite y abre `/acceso`. El cliente web apunta a `http://localhost:3001` en local. Para usar otro servidor, configura `VITE_API_URL` en `web/.env.local` con la URL base de la API.
+Con las dependencias de ambos paquetes instaladas y la base preparada, abre dos terminales en la raíz del repositorio. Elige el bloque correspondiente a tu terminal en cada paso y deja la API en ejecución.
 
-5. Para las operaciones de asesor y Vinculación, configura `REACT_APP_API_URL=http://localhost:3001/api` en el `.env.local` de la raíz. Desde ahí, ejecuta `npm.cmd ci` y `npm.cmd run web` para abrir el cliente Expo en el navegador.
+**Terminal 1 · API**
+
+PowerShell
+
+```powershell
+npm.cmd --prefix backend start
+```
+
+Git Bash o WSL
+
+```bash
+npm --prefix backend start
+```
+
+**Terminal 2 · Web**
+
+PowerShell
+
+```powershell
+Invoke-RestMethod http://localhost:3001/api/health
+npm.cmd --prefix web run dev -- --host 127.0.0.1
+```
+
+Git Bash o WSL
+
+```bash
+curl -fsS http://localhost:3001/api/health
+npm --prefix web run dev -- --host 127.0.0.1
+```
+
+La consulta a `/api/health` comprueba que Express responde. Abre la dirección que muestra Vite y añade `/acceso`. Inicia sesión con una cuenta de residente y guarda una entrega de prueba para comprobar la conexión a MySQL.
+
+El cliente web apunta a `http://localhost:3001` en local. Para usar otro servidor, configura `VITE_API_URL` en `web/.env.local` con la URL base de la API.
 
 ### Acceso mediante NODO
 
@@ -98,7 +161,7 @@ La integración usa un código de un solo uso, que el backend canjea servidor a 
 
 Para una base existente usa el ejecutor de migraciones desde `backend`:
 
-```powershell
+```sh
 node migrations/run.js migrations/20261121_01_horas_residencia.sql
 ```
 
@@ -120,10 +183,10 @@ La pantalla Seguimiento reúne los requisitos de inicio, la duración y la refer
 
 Desde la raíz, con las dependencias del backend instaladas:
 
-```powershell
+```sh
 node --test backend/test/acceso.test.js
 ```
 
-Desde `web`, ejecuta `npm.cmd run build`. Las pruebas automatizadas usan una base simulada. Para validar todo el circuito, usa MySQL de prueba y recorre entrega, descarga, corrección y reenvío con cuentas ficticias de cada rol.
+Desde `web`, ejecuta `npm.cmd run build` en PowerShell o `npm run build` en Git Bash o WSL. Las pruebas automatizadas usan una base simulada. Con MySQL de prueba, verifica la entrega y descarga con una cuenta de residente. La revisión del asesor requiere probar directamente la API.
 
 Proyecto de uso académico interno del Departamento de Sistemas del TecNM. Pulido editorial con [Unslop, de Damir Sokolovsky](https://heydamir.design/unslop).
