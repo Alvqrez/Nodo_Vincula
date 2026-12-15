@@ -2,15 +2,23 @@
 
 import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
-import { Hammer } from '@phosphor-icons/react'
 import AppShell from './AppShell'
-import { EmptyState, PageHeader, SkeletonRows } from '@/components/app'
+import { SkeletonRows } from '@/components/app'
 import { NotificacionesProvider } from '@/lib/notificaciones'
 import { SocketProvider } from '@/lib/socket'
 import { useSession, type Rol } from '@/lib/session'
 
 // Las pantallas se importan de forma diferida cuando el usuario entra en su ruta.
 const p = {
+  inicio: lazy(() => import('@/pantallas/gestion/Seguimiento').then((m) => ({ default: m.Inicio }))),
+  asesor: lazy(() => import('@/pantallas/gestion/Asesor')),
+  administracion: lazy(() => import('@/pantallas/gestion/Administracion')),
+  Empresas: lazy(() => import('@/pantallas/gestion/Proyectos').then((m) => ({ default: m.Empresas }))),
+  Proyectos: lazy(() => import('@/pantallas/gestion/Proyectos').then((m) => ({ default: m.Proyectos }))),
+  Asignacion: lazy(() => import('@/pantallas/gestion/Proyectos').then((m) => ({ default: m.Asignacion }))),
+  Seguimiento: lazy(() => import('@/pantallas/gestion/Seguimiento').then((m) => ({ default: m.Seguimiento }))),
+  Fuentes: lazy(() => import('@/pantallas/gestion/Seguimiento').then((m) => ({ default: m.Fuentes }))),
+  Estadisticas: lazy(() => import('@/pantallas/gestion/Seguimiento').then((m) => ({ default: m.Estadisticas }))),
   residenteInicio: lazy(() => import('@/pantallas/residente/Inicio')),
   seguimiento: lazy(() => import('@/pantallas/residente/Seguimiento')),
   fuente: lazy(() => import('@/pantallas/residente/Fuente')),
@@ -20,18 +28,6 @@ const p = {
   avisos: lazy(() => import('@/pantallas/compartidas/Avisos')),
   calendario: lazy(() => import('@/pantallas/compartidas/Calendario')),
   perfil: lazy(() => import('@/pantallas/compartidas/Perfil')),
-}
-
-/** Secciones de Asesor y Vinculación que se rediseñan en las siguientes entregas. */
-function EnRediseno({ titulo }: { titulo: string }) {
-  return (
-    <div className="grid gap-8">
-      <PageHeader title={titulo} />
-      <EmptyState icon={Hammer} title="Esta sección se está rediseñando.">
-        Llega en la siguiente entrega. Mientras tanto, úsala en la app actual de NODO Vincula.
-      </EmptyState>
-    </div>
-  )
 }
 
 // Estas rutas definen la navegación de cada rol. Express aplica los permisos de las operaciones.
@@ -46,14 +42,19 @@ const RUTAS: Record<Rol, { path: string; el: ReactNode }[]> = {
     { path: 'reportes/final', el: <p.final /> },
   ],
   asesor: [
-    { path: '', el: <EnRediseno titulo="Inicio" /> },
-    { path: 'proyectos', el: <EnRediseno titulo="Proyectos" /> },
-    { path: 'revision', el: <EnRediseno titulo="Revisión" /> },
+    { path: '', el: <p.inicio /> },
+    { path: 'proyectos', el: <p.asesor /> },
+    { path: 'revision', el: <p.asesor revision /> },
   ],
   jefe: [
-    { path: '', el: <EnRediseno titulo="Inicio" /> },
-    ...[['empresas', 'Empresas'], ['proyectos', 'Proyectos'], ['asignacion', 'Asignación'], ['seguimiento', 'Seguimiento'], ['fuentes', 'Fuentes'], ['estadisticas', 'Estadísticas'], ['administracion', 'Administración']]
-      .map(([path, t]) => ({ path, el: <EnRediseno titulo={t} /> })),
+    { path: '', el: <p.inicio /> },
+    { path: 'empresas', el: <p.Empresas /> },
+    { path: 'proyectos', el: <p.Proyectos /> },
+    { path: 'asignacion', el: <p.Asignacion /> },
+    { path: 'seguimiento', el: <p.Seguimiento /> },
+    { path: 'fuentes', el: <p.Fuentes /> },
+    { path: 'estadisticas', el: <p.Estadisticas /> },
+    { path: 'administracion', el: <p.administracion /> },
   ],
 }
 // Cualquier rol autenticado puede abrir estas pantallas.
@@ -67,15 +68,23 @@ const COMPARTIDAS = [
 export default function AppRoutes() {
   const { estado, usuario } = useSession()
   const location = useLocation()
-  if (estado === 'cargando') return <div className="mx-auto max-w-3xl p-10"><SkeletonRows rows={5} label="Abriendo tu expediente" /></div>
-  if (estado !== 'dentro' || !usuario) return <Navigate to="/acceso" replace state={{ desde: location.pathname }} />
+  if (estado === 'cargando')
+    return (
+      <div className="mx-auto max-w-3xl p-10">
+        <SkeletonRows rows={5} label="Abriendo tu expediente" />
+      </div>
+    )
+  if (estado !== 'dentro' || !usuario)
+    return <Navigate to="/acceso" replace state={{ desde: location.pathname }} />
   return (
     <SocketProvider usuario={usuario}>
       <NotificacionesProvider>
         <AppShell>
           <Suspense fallback={<SkeletonRows rows={5} />}>
             <Routes>
-              {[...RUTAS[usuario.rol], ...COMPARTIDAS].map((r) => <Route key={r.path || 'inicio'} path={r.path} element={r.el} index={r.path === ''} />)}
+              {[...RUTAS[usuario.rol], ...COMPARTIDAS].map((r) => (
+                <Route key={r.path || 'inicio'} path={r.path} element={r.el} index={r.path === ''} />
+              ))}
               <Route path="*" element={<Navigate to="/app" replace />} />
             </Routes>
           </Suspense>

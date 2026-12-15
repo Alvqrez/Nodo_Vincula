@@ -130,9 +130,9 @@ router.get("/proyectos", ...soloAsesor, async (req, res) => {
        FROM proyectos p
        LEFT JOIN empresas e ON p.empresa_id = e.id
        LEFT JOIN residentes res ON p.residente_id = res.id
-       WHERE p.asesor_id = ?
+       WHERE p.asesor_id = ? OR EXISTS (SELECT 1 FROM proyecto_asesores pa WHERE pa.proyecto_id = p.id AND pa.asesor_id = ?)
        ORDER BY p.created_at DESC`,
-      [asesorId],
+      [asesorId, asesorId],
     );
 
     const projectsWithDetails = await Promise.all(
