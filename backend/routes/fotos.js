@@ -45,23 +45,11 @@ router.post("/", auth, async (req, res) => {
   }
 
   try {
-    // La tabla usa el ID de usuario como clave. Se actualiza la foto anterior o se crea la primera.
-    const [existing] = await db.execute(
-      "SELECT usuario_id FROM fotos_perfil WHERE usuario_id = ?",
-      [req.user.id],
+    await db.execute(
+      `INSERT INTO fotos_perfil (usuario_id, foto_base64) VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE foto_base64 = ?, updated_at = CURRENT_TIMESTAMP`,
+      [req.user.id, foto_base64, foto_base64],
     );
-
-    if (existing.length > 0) {
-      await db.execute(
-        "UPDATE fotos_perfil SET foto_base64 = ?, updated_at = CURRENT_TIMESTAMP WHERE usuario_id = ?",
-        [foto_base64, req.user.id],
-      );
-    } else {
-      await db.execute(
-        "INSERT INTO fotos_perfil (usuario_id, foto_base64) VALUES (?, ?)",
-        [req.user.id, foto_base64],
-      );
-    }
 
     return res.json({ ok: true, mensaje: "Foto guardada exitosamente." });
   } catch (err) {

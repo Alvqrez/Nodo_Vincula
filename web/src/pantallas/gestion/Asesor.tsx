@@ -1,3 +1,4 @@
+import { useFoto } from '@/lib/fotos'
 import { Link, useSearchParams } from 'react-router'
 import { MiniButton } from '@/components/app'
 import { abrirArchivo } from '@/lib/api'
@@ -26,6 +27,16 @@ type Proyecto = {
   horasDocumentadas: number
   horasTotales: number
 }
+function Residente({ persona }: { persona: Proyecto['residentes'][number] }) {
+  const foto = useFoto(persona.usuarioId)
+  return (
+    <p className="flex items-center gap-3">
+      {foto && <img src={foto} alt="" className="size-10 rounded-full object-cover" />}
+      {persona.nombre} · {persona.numControl} · {persona.carrera}
+    </p>
+  )
+}
+
 function Revision({ proyecto, actualizar }: { proyecto: Proyecto; actualizar: () => void }) {
   const { notify } = useDialog()
   const residente = proyecto.residentes[0]
@@ -130,9 +141,7 @@ export default function Asesor({ revision = false }: { revision?: boolean }) {
                   .join(' · ')}
               >
                 {p.residentes.map((r) => (
-                  <p key={r.id}>
-                    {r.nombre} · {r.numControl} · {r.carrera}
-                  </p>
+                  <Residente key={r.id} persona={r} />
                 ))}
                 {revision ? (
                   <Revision proyecto={p} actualizar={actualizar} />

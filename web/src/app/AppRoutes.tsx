@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { FotosProvider } from '@/lib/fotos'
 import AppShell from './AppShell'
 import { SkeletonRows } from '@/components/app'
 import { NotificacionesProvider } from '@/lib/notificaciones'
@@ -79,16 +80,18 @@ export default function AppRoutes() {
   return (
     <SocketProvider usuario={usuario}>
       <NotificacionesProvider>
-        <AppShell>
-          <Suspense fallback={<SkeletonRows rows={5} />}>
-            <Routes>
-              {[...RUTAS[usuario.rol], ...COMPARTIDAS].map((r) => (
-                <Route key={r.path || 'inicio'} path={r.path} element={r.el} index={r.path === ''} />
-              ))}
-              <Route path="*" element={<Navigate to="/app" replace />} />
-            </Routes>
-          </Suspense>
-        </AppShell>
+        <FotosProvider key={usuario.id}>
+          <AppShell>
+            <Suspense fallback={<SkeletonRows rows={5} />}>
+              <Routes>
+                {[...RUTAS[usuario.rol], ...COMPARTIDAS].map((r) => (
+                  <Route key={r.path || 'inicio'} path={r.path} element={r.el} index={r.path === ''} />
+                ))}
+                <Route path="*" element={<Navigate to="/app" replace />} />
+              </Routes>
+            </Suspense>
+          </AppShell>
+        </FotosProvider>
       </NotificacionesProvider>
     </SocketProvider>
   )
