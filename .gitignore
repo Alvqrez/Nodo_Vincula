@@ -3,6 +3,9 @@ node_modules/
 
 dist/
 
+# Restos del cliente Expo (ya eliminado)
+.expo/
+
 *.orig.*
 *.jks
 *.p8

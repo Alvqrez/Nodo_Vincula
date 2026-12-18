@@ -65,7 +65,7 @@ export function rutaDeAviso(screen: string | null | undefined, rol: Rol): string
     case 'fuente-proyecto': return '/app/fuente'
     case 'reportes': return rol === 'asesor' ? '/app/revision' : '/app/seguimiento'
     case 'seguimiento': return '/app/seguimiento'
-    case 'proyectos': return '/app/proyectos'
+    case 'proyectos': return rol === 'residente' ? '/app/seguimiento' : '/app/proyectos'
     default: return null
   }
 }
