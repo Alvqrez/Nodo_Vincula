@@ -7,7 +7,7 @@ import {
   Bell, Briefcase, Buildings, CalendarBlank, CaretDown, ChartBar, Checks, DotsThreeOutline, Eye, EyeSlash,
   FileText, Folder, GithubLogo, House, MagnifyingGlass, Signature, UserCircle, UserPlus, Users, X, type IconProps,
 } from '@phosphor-icons/react'
-import { Lockup, NodoMark } from '@/components/brand'
+import { Lockup, NodoMark, VinculaMark } from '@/components/brand'
 import { Button, CopyButton, Seal, ThemeToggle } from '@/components/ui'
 import { SITE } from '@/content'
 import { InicioAsesor, InicioResidente, InicioVinculacion } from './Roles'
@@ -251,7 +251,7 @@ function AppFrame({ rol, children }: { rol: Rol; children: ReactNode }) {
       <div className="min-w-0 bg-sheet pb-24 md:pb-0">
         {/* Barra superior */}
         <header className="sticky top-[57px] z-20 flex items-center gap-3 border-b border-rule bg-sheet/95 px-4 py-2.5 backdrop-blur-md sm:px-8">
-          <span className="md:hidden"><NodoMark size={24} /></span>
+          <span className="md:hidden"><VinculaMark size={24} /></span>
           <h1 className="font-display text-lg font-semibold tracking-[-.02em] md:hidden">Inicio</h1>
           <button type="button" className="ml-auto flex min-h-10 w-full max-w-[340px] items-center gap-2 border border-rule bg-ground px-3 text-sm text-ink-3 hover:border-rule-strong max-sm:hidden md:ml-0">
             <MagnifyingGlass size={16} aria-hidden="true" className="shrink-0" /><span className="truncate">Buscar residente, reporte o empresa</span>

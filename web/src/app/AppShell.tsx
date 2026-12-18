@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Bell, CaretDown, DotsThreeOutline, MagnifyingGlass, SignOut, UserCircle, X } from '@phosphor-icons/react'
-import { Lockup, NodoMark } from '@/components/brand'
+import { Lockup, VinculaMark } from '@/components/brand'
 import { ThemeToggle } from '@/components/ui'
 import { Sheet } from '@/components/app'
 import { MENU, MOVIL, type NavItem } from './nav'
@@ -143,14 +143,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
         {/* ── Barra superior de vidrio ── */}
         <header className="glass sticky top-3 z-20 mx-3 mt-3 flex items-center gap-2 rounded-[14px] px-3 py-2 sm:mx-6 sm:px-4">
           {/* Celular (y tableta en modo superior): marca + título de la sección */}
-          <Link to="/app" className={escritorio === 'lg' ? 'lg:hidden' : 'md:hidden'} aria-label="Inicio"><NodoMark size={24} /></Link>
+          <Link to="/app" className={escritorio === 'lg' ? 'lg:hidden' : 'md:hidden'} aria-label="Inicio"><VinculaMark size={24} /></Link>
           <p className={`font-display text-lg font-semibold tracking-[-.02em] ${escritorio === 'lg' ? 'lg:hidden' : 'md:hidden'}`}>{actual?.label ?? 'NODO Vincula'}</p>
 
           {superior ? (
             <>
               {/* Modo superior: marca + íconos que despliegan su nombre */}
               <Link to="/app" aria-label="Inicio de NODO Vincula" className="mr-2 hidden shrink-0 items-center lg:flex">
-                <span className="xl:hidden"><NodoMark size={26} /></span>
+                <span className="xl:hidden"><VinculaMark size={26} /></span>
                 <span className="hidden xl:inline-flex"><Lockup size="sm" /></span>
               </Link>
               <NavSuperior menu={menu} pathname={pathname} badge={badge} />
