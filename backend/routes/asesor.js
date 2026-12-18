@@ -3,6 +3,8 @@
 const express = require("express");
 const db = require("../db");
 const { auth, requireRol } = require("../middleware");
+const { ASESOR_ASIGNADO } = require("../utils/accesoExpediente");
+const { notificarSinBloquear } = require("../utils/notificacionPersistente");
 
 const router = express.Router();
 
@@ -100,6 +102,49 @@ router.get("/dashboard", ...soloAsesor, async (req, res) => {
   }
 });
 
+// ── GET /api/asesor/entregas ──────────────────────────────────────────────────
+// Los reportes de todos los residentes que el asesor puede revisar, con su estado
+// guardado. Incluye a quien tiene asesor pero todavía no tiene proyecto.
+router.get("/entregas", ...soloAsesor, async (req, res) => {
+  try {
+    const [rows] = await db.execute(
+      `SELECT res.id AS residenteId, res.usuario_id AS usuarioId, res.num_control AS numControl,
+              res.carrera, CONCAT(u.nombre,' ',u.apellidos) AS nombre,
+              (SELECT p.titulo FROM proyectos p WHERE p.residente_id = res.id
+               ORDER BY p.created_at DESC LIMIT 1) AS proyecto,
+              (SELECT e.nombre FROM proyectos p JOIN empresas e ON e.id = p.empresa_id
+               WHERE p.residente_id = res.id ORDER BY p.created_at DESC LIMIT 1) AS empresa,
+              r.id, r.tipo, r.estado, r.calificacion, r.feedback,
+              r.archivo_url AS archivo, r.nombre_archivo AS nombreArchivo,
+              DATE_FORMAT(r.fecha_entrega, '%Y-%m-%d') AS fechaEntrega,
+              DATE_FORMAT(r.fecha_limite, '%Y-%m-%d') AS fechaLimite
+       FROM residentes res
+       JOIN usuarios u ON u.id = res.usuario_id
+       LEFT JOIN reportes r ON r.residente_id = res.id
+       WHERE res.estado = 'activo' AND ${ASESOR_ASIGNADO}
+       ORDER BY u.nombre, u.apellidos,
+                FIELD(r.tipo,'preliminar','parcial1','parcial2','parcial3','final')`,
+      [req.user.id],
+    );
+    const residentes = new Map();
+    for (const { residenteId, usuarioId, numControl, carrera, nombre, proyecto, empresa, ...reporte } of rows) {
+      if (!residentes.has(residenteId))
+        residentes.set(residenteId, {
+          id: residenteId, usuarioId, numControl, carrera, nombre, proyecto, empresa, reportes: [],
+        });
+      if (reporte.id)
+        residentes.get(residenteId).reportes.push({
+          ...reporte,
+          calificacion: reporte.calificacion === null ? null : Number(reporte.calificacion),
+        });
+    }
+    return res.json({ ok: true, residentes: [...residentes.values()] });
+  } catch (err) {
+    console.error("Error en GET /asesor/entregas:", err);
+    return res.status(500).json({ ok: false, mensaje: "No pudimos cargar las entregas." });
+  }
+});
+
 // ── GET /api/asesor/proyectos ─────────────────────────────────────────────────
 router.get("/proyectos", ...soloAsesor, async (req, res) => {
   try {
@@ -130,9 +175,9 @@ router.get("/proyectos", ...soloAsesor, async (req, res) => {
        FROM proyectos p
        LEFT JOIN empresas e ON p.empresa_id = e.id
        LEFT JOIN residentes res ON p.residente_id = res.id
-       WHERE p.asesor_id = ?
+       WHERE p.asesor_id = ? OR EXISTS (SELECT 1 FROM proyecto_asesores pa WHERE pa.proyecto_id = p.id AND pa.asesor_id = ?)
        ORDER BY p.created_at DESC`,
-      [asesorId],
+      [asesorId, asesorId],
     );
 
     const projectsWithDetails = await Promise.all(
@@ -313,6 +358,22 @@ router.post(
         });
       }
 
+      // El aviso queda guardado para que Vinculación lo vea aunque no esté conectada.
+      const [jefes] = await db.execute(
+        "SELECT id FROM usuarios WHERE rol = 'jefe' AND activo = TRUE",
+      );
+      for (const jefe of jefes) {
+        await notificarSinBloquear(io, {
+          usuarioId: jefe.id,
+          tipo: "AVANCE",
+          titulo: "Avance por aprobar",
+          mensaje: `El asesor de "${projectRows[0].titulo}" solicitó pasar a la siguiente fase.`,
+          icon: "trending-up",
+          actionScreen: "proyectos",
+          actionLabel: "Ver proyectos",
+        });
+      }
+
       return res.json({
         ok: true,
         mensaje: "Solicitud de avance enviada correctamente.",
@@ -330,7 +391,8 @@ router.post(
 // Guarda la revisión (aprobado/rechazado + feedback) del asesor en la BD
 // El servidor relaciona al asesor con el residente antes de guardar el resultado de una revisión.
 router.put("/reportes/:id/revisar", ...soloAsesor, async (req, res) => {
-  const { estado, feedback, calificacion } = req.body;
+  const { estado, calificacion } = req.body;
+  const feedback = String(req.body?.feedback ?? "").trim();
   const userId = req.user.id;
   const reporteId = req.params.id;
 
@@ -341,16 +403,23 @@ router.put("/reportes/:id/revisar", ...soloAsesor, async (req, res) => {
       mensaje: "Estado inválido. Usa 'Aprobado' o 'Rechazado'.",
     });
 
-  // Calificación opcional: vacía/null o un entero de 0 a 100
+  // Aceptar exige calificación (entero de 0 a 100). Pedir cambios exige el motivo
+  // y deja el reporte sin calificación.
   let calificacionFinal = null;
-  if (calificacion !== undefined && calificacion !== null && calificacion !== "") {
+  if (estado === "Aprobado") {
     const n = Number(calificacion);
-    if (!Number.isInteger(n) || n < 0 || n > 100)
+    const vacia = calificacion === undefined || calificacion === null || String(calificacion).trim() === "";
+    if (vacia || !Number.isInteger(n) || n < 0 || n > 100)
       return res.status(400).json({
         ok: false,
-        mensaje: "La calificación debe ser un número entero de 0 a 100.",
+        mensaje: "Para aceptar el reporte, escribe una calificación entera de 0 a 100.",
       });
     calificacionFinal = n;
+  } else if (!feedback) {
+    return res.status(400).json({
+      ok: false,
+      mensaje: "Explica qué debe corregir el residente.",
+    });
   }
 
   try {
@@ -372,7 +441,7 @@ router.put("/reportes/:id/revisar", ...soloAsesor, async (req, res) => {
     // Ahora se permite el acceso si el asesor está vinculado al residente por CUALQUIERA
     // de las tres vías: residentes.asesor_id, proyectos.asesor_id, o proyecto_asesores.
     const [reportRows] = await db.execute(
-      `SELECT r.id, res.usuario_id AS residente_usuario_id
+      `SELECT r.id, r.tipo, r.estado, res.usuario_id AS residente_usuario_id
        FROM reportes r
        JOIN residentes res ON r.residente_id = res.id
        WHERE r.id = ? AND (
@@ -395,12 +464,18 @@ router.put("/reportes/:id/revisar", ...soloAsesor, async (req, res) => {
         mensaje: "Reporte no encontrado o no tienes acceso a este reporte.",
       });
 
+    if (reportRows[0].estado === "Pendiente")
+      return res.status(409).json({
+        ok: false,
+        mensaje: "El residente aún no entrega este reporte o retiró su archivo.",
+      });
+
     const residenteUsuarioId = reportRows[0].residente_usuario_id;
 
     // Guardar revisión en la BD
     await db.execute(
-      "UPDATE reportes SET estado = ?, feedback = ?, calificacion = ? WHERE id = ?",
-      [estado, feedback || null, calificacionFinal, reporteId],
+      "UPDATE reportes SET estado = ?, feedback = ?, calificacion = ?, revisado_por = ? WHERE id = ?",
+      [estado, feedback || null, calificacionFinal, userId, reporteId],
     );
 
     // BUG FIX #1 (partial): Emitir SOLO al residente correspondiente, no broadcast global.
@@ -413,10 +488,22 @@ router.put("/reportes/:id/revisar", ...soloAsesor, async (req, res) => {
       });
     }
 
+    const aceptado = estado === "Aprobado";
+    const nombreReporte = `reporte ${normalizarFase(reportRows[0].tipo).toLowerCase()}`;
+    await notificarSinBloquear(io, {
+      usuarioId: residenteUsuarioId,
+      tipo: "REVISION",
+      titulo: aceptado ? `Tu ${nombreReporte} fue aceptado` : `Corrige tu ${nombreReporte}`,
+      mensaje: aceptado ? `Calificación: ${calificacionFinal}.` : feedback,
+      icon: aceptado ? "check-circle" : "x-circle",
+      actionScreen: "reportes",
+      actionLabel: "Ver reportes",
+    });
+
     return res.json({
       ok: true,
-      mensaje: `Reporte ${estado === "Aprobado" ? "aprobado" : "rechazado"} correctamente.`,
-      residenteUsuarioId, // Devolver el userId del residente para que el front cree la notif
+      mensaje: aceptado ? "Reporte aceptado." : "Correcciones enviadas al residente.",
+      residenteUsuarioId,
     });
   } catch (err) {
     console.error("Error en PUT /asesor/reportes/:id/revisar:", err);

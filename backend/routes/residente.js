@@ -6,8 +6,12 @@ const fs = require("fs");
 const path = require("path");
 const { randomUUID } = require("node:crypto");
 const { auth, requireRol } = require("../middleware");
+const { notificarSinBloquear } = require("../utils/notificacionPersistente");
 
 const router = express.Router();
+const NOMBRE_REPORTE = {
+  preliminar: "preliminar", parcial1: "parcial 1", parcial2: "parcial 2", parcial3: "parcial 3", final: "final",
+};
 
 // ── SEGURIDAD FIX #5: Validación de tipo de archivo ──────────────────────────
 // Extensiones permitidas para reportes
@@ -249,8 +253,10 @@ router.put("/reportes/:tipo", auth, requireRol("residente"), async (req, res) =>
       if (io && !retirar) {
         // Obtener asesor del residente para enviar notificación solo al asesor
         const [asesorRows] = await db.execute(
-          `SELECT r.asesor_id, a.usuario_id AS asesor_usuario_id
+          `SELECT r.asesor_id, a.usuario_id AS asesor_usuario_id,
+                  CONCAT(u.nombre,' ',u.apellidos) AS residente
            FROM residentes r
+           JOIN usuarios u ON u.id = r.usuario_id
            JOIN asesores a ON a.id = r.asesor_id
            WHERE r.id = ?`,
           [residenteId]
@@ -261,6 +267,15 @@ router.put("/reportes/:tipo", auth, requireRol("residente"), async (req, res) =>
           io.to(`user_${asesorRows[0].asesor_usuario_id}`).emit("reporte_actualizado", {
             residente_id: residenteId, tipo, estado: "En Revisión",
             archivo_url: archivoUrl, nombre_archivo,
+          });
+          await notificarSinBloquear(io, {
+            usuarioId: asesorRows[0].asesor_usuario_id,
+            tipo: "REVISION",
+            titulo: "Nueva entrega por revisar",
+            mensaje: `${asesorRows[0].residente} entregó su reporte ${NOMBRE_REPORTE[tipo]}.`,
+            icon: "file-text",
+            actionScreen: "reportes",
+            actionLabel: "Revisar",
           });
         }
       }

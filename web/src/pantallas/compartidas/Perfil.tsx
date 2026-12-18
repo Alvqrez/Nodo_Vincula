@@ -14,7 +14,7 @@ import { Bezel, Button, Seal, ThemeSegmented } from '@/components/ui'
 import { SITE } from '@/content'
 import { abrirArchivo, api, fileToDataUrl } from '@/lib/api'
 import { useDialog } from '@/lib/dialog'
-import { setFotoCache, useFoto } from '@/lib/fotos'
+import { useActualizarFoto, useFoto } from '@/lib/fotos'
 import { ROL_LABEL, iniciales, nombreCompleto, useUsuario, type Rol } from '@/lib/session'
 import { Accion, ChipRadio, Copiar, Datos, IconButton } from './piezas'
 
@@ -136,6 +136,7 @@ export default function Perfil() {
 function Ficha() {
   const u = useUsuario()
   const foto = useFoto(u.id)
+  const setFotoCache = useActualizarFoto()
   const { confirm, notify } = useDialog()
   const input = useRef<HTMLInputElement>(null)
   const [ocupado, setOcupado] = useState<'subiendo' | 'quitando' | null>(null)

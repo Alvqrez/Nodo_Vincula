@@ -55,8 +55,8 @@ Todos los roles tienen acceso a calendario, perfil y avisos.
 | Rol | Estado de la interfaz web |
 | --- | --- |
 | Residente | Puede consultar su avance, registrar la fuente del proyecto y entregar reportes. |
-| Asesor | Las pantallas de proyectos y revisión de entregas están en rediseño. |
-| Jefatura de Vinculación | Quedan pendientes las pantallas de administración de cuentas, empresas, proyectos, asignaciones, seguimiento, fuentes y estadísticas. |
+| Asesor | Consulta proyectos, solicita avances, revisa archivos, califica y devuelve entregas con observaciones. |
+| Jefatura de Vinculación | Administra cuentas, períodos, empresas y proyectos. Asigna equipos, valida fuentes y consulta el seguimiento y las estadísticas. |
 
 La API conserva las operaciones de asesor y Jefatura. Para consultar cómo las implementaba el cliente Expo retirado, revisa la [versión anterior en GitHub](https://github.com/Alvqrez/Nodo_Vincula/tree/backup/pre-eliminacion-expo).
 
@@ -187,6 +187,6 @@ Desde la raíz, con las dependencias del backend instaladas:
 node --test backend/test/acceso.test.js
 ```
 
-Desde `web`, ejecuta `npm.cmd run build` en PowerShell o `npm run build` en Git Bash o WSL. Las pruebas automatizadas usan una base simulada. Con MySQL de prueba, verifica la entrega y descarga con una cuenta de residente. La revisión del asesor requiere probar directamente la API.
+Desde `web`, ejecuta `npm.cmd run build` en PowerShell o `npm run build` en Git Bash o WSL. Las pruebas automatizadas usan una base simulada. Con MySQL de prueba, verifica la entrega y descarga con una cuenta de residente. Desde la cuenta del asesor asignado, abre Revisión y comprueba que el residente reciba la evaluación.
 
 Proyecto de uso académico interno del Departamento de Sistemas del TecNM. Pulido editorial con [Unslop, de Damir Sokolovsky](https://heydamir.design/unslop).

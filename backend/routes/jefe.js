@@ -125,12 +125,6 @@ router.post("/empresas", ...soloJefe, async (req, res) => {
 
 // ── PUT /api/jefe/empresas/:id ────────────────────────────────────────────────
 router.put("/empresas/:id", ...soloJefe, async (req, res) => {
-  console.log("===== BODY =====");
-  console.log(req.body);
-
-  console.log("===== PARAMS =====");
-  console.log(req.params);
-
   const {
     name,
     sector,
@@ -141,43 +135,35 @@ router.put("/empresas/:id", ...soloJefe, async (req, res) => {
     contactoTel,
     status,
   } = req.body;
+  if (!name?.trim())
+    return res
+      .status(400)
+      .json({ ok: false, mensaje: "El nombre es requerido." });
 
   try {
-    console.log("Intentando UPDATE...");
-
-    const result = await db.execute(
+    const [result] = await db.execute(
       `UPDATE empresas SET nombre=?, sector=?, ciudad=?, estado=?, convenio_vencimiento=?,
       contacto_nombre=?, contacto_email=?, contacto_telefono=? WHERE id=?`,
       [
-        name,
+        name.trim(),
         sector || null,
         ciudad || null,
         status || "Activa",
-        convenio && convenio.trim() !== "" ? convenio : null,
+        convenio?.trim() ? convenio : null,
         contactoNombre || null,
         contactoEmail || null,
         contactoTel || null,
         req.params.id,
       ],
     );
-    console.log("UPDATE OK");
-    console.log(result);
+    if (!result.affectedRows)
+      return res
+        .status(404)
+        .json({ ok: false, mensaje: "Empresa no encontrada." });
     return res.json({ ok: true });
   } catch (err) {
-    console.log("===== ERROR MYSQL =====");
-    console.log(err);
-
-    console.log("MESSAGE:", err.message);
-    console.log("CODE:", err.code);
-
-    console.log("SQL MESSAGE:", err.sqlMessage);
-    console.log("SQL:", err.sql);
-
-    return res.status(500).json({
-      ok: false,
-      mensaje: err.message,
-      code: err.code,
-    });
+    console.error("Error en PUT /jefe/empresas/:id:", err);
+    return res.status(500).json({ ok: false, mensaje: "Error interno." });
   }
 });
 
@@ -221,7 +207,9 @@ router.get("/proyectos", ...soloJefe, async (req, res) => {
   try {
     const [rows] = await db.execute(
       `SELECT p.id, p.titulo AS title, LOWER(p.estado) AS phase, p.prioridad AS priority,
-              p.tecnologias AS tags, e.nombre AS company,
+              p.tecnologias AS tags, p.descripcion AS description, e.nombre AS company,
+              COALESCE((SELECT per.nombre FROM periodos per WHERE per.id = p.periodo), p.periodo) AS periodo,
+              p.asesor_id AS asesorId, p.residente_id AS residenteId,
               CONCAT(u.nombre,' ',u.apellidos) AS asesor,
               CONCAT(ur.nombre,' ',ur.apellidos) AS residente,
               CONCAT(LEFT(ur.nombre,1),LEFT(ur.apellidos,1)) AS residenteIniciales,
@@ -314,10 +302,13 @@ router.get("/asignacion/datos", ...soloJefe, async (req, res) => {
   try {
     const [asesores] = await db.execute(
       `SELECT a.id, CONCAT(u.nombre,' ',u.apellidos) AS nombre, a.departamento,
-              COUNT(DISTINCT p.id) AS activos
+              COUNT(DISTINCT p.id) AS activos, COALESCE(a.max_residentes, 10) AS cupo,
+              (SELECT COUNT(*) FROM residentes r
+               WHERE r.asesor_id = a.id AND r.estado = 'activo') AS residentes
        FROM asesores a
        JOIN usuarios u ON a.usuario_id = u.id
        LEFT JOIN proyectos p ON p.asesor_id = a.id AND p.estado IN ('desarrollo','revision')
+       WHERE u.activo = TRUE
        GROUP BY a.id ORDER BY u.nombre ASC`,
     );
     const [residentes] = await db.execute(
@@ -340,6 +331,7 @@ router.get("/asignacion/datos", ...soloJefe, async (req, res) => {
               e.nombre AS empresa_nombre, p.periodo
        FROM proyectos p
        LEFT JOIN empresas e ON p.empresa_id = e.id
+       WHERE p.residente_id IS NULL AND p.estado IN ('propuesto','desarrollo','revision')
        ORDER BY p.titulo ASC`,
     );
     return res.json({ ok: true, asesores, residentes, proyectos });
@@ -348,6 +340,68 @@ router.get("/asignacion/datos", ...soloJefe, async (req, res) => {
     return res.status(500).json({ ok: false, mensaje: "Error interno." });
   }
 });
+
+const conflicto = (mensaje) => Object.assign(new Error(mensaje), { status: 409 });
+
+// Bloquea la fila del asesor hasta terminar la transacción, para que dos asignaciones
+// simultáneas no rebasen el cupo. Solo cuenta a quienes lo tienen como asesor principal.
+const reservarCupo = async (conexion, asesorId, residentesIds) => {
+  const [[asesor]] = await conexion.execute(
+    `SELECT CONCAT(u.nombre,' ',u.apellidos) AS nombre, u.activo, COALESCE(a.max_residentes, 10) AS cupo
+     FROM asesores a JOIN usuarios u ON u.id = a.usuario_id
+     WHERE a.id = ? FOR UPDATE`,
+    [asesorId],
+  );
+  if (!asesor) throw Object.assign(new Error("Asesor no encontrado."), { status: 404 });
+  if (!asesor.activo) throw conflicto(`${asesor.nombre} tiene la cuenta desactivada.`);
+  const [actuales] = await conexion.execute(
+    "SELECT id FROM residentes WHERE asesor_id = ? AND estado = 'activo'",
+    [asesorId],
+  );
+  const total = new Set([...actuales.map((r) => r.id), ...residentesIds]).size;
+  if (total > asesor.cupo && total > actuales.length)
+    throw conflicto(
+      `${asesor.nombre} ya tiene su cupo lleno (${actuales.length} de ${asesor.cupo}). Amplíalo en Administración o elige a otra persona.`,
+    );
+};
+
+// Avisos guardados para el residente y sus asesores. Un fallo aquí no deshace la asignación.
+const avisarEquipo = async (io, proyectoId, residente, asesores) => {
+  try {
+    const [[p]] = await db.execute(
+      `SELECT p.titulo, r.usuario_id AS residenteUsuario, CONCAT(u.nombre,' ',u.apellidos) AS residente
+       FROM proyectos p LEFT JOIN residentes r ON r.id = p.residente_id
+       LEFT JOIN usuarios u ON u.id = r.usuario_id WHERE p.id = ?`,
+      [proyectoId],
+    );
+    if (!p) return;
+    if (residente && p.residenteUsuario)
+      await notificarFuente(io, {
+        usuarioId: p.residenteUsuario,
+        tipo: "SISTEMA",
+        titulo: residente,
+        mensaje: `Proyecto: ${p.titulo}.`,
+        icon: "users",
+        actionScreen: "seguimiento",
+        actionLabel: "Ver seguimiento",
+      });
+    for (const asesorId of asesores) {
+      const [[a]] = await db.execute("SELECT usuario_id FROM asesores WHERE id = ?", [asesorId]);
+      if (a)
+        await notificarFuente(io, {
+          usuarioId: a.usuario_id,
+          tipo: "SISTEMA",
+          titulo: "Nuevo proyecto asignado",
+          mensaje: p.residente ? `${p.titulo}, con ${p.residente}.` : p.titulo,
+          icon: "briefcase",
+          actionScreen: "proyectos",
+          actionLabel: "Ver proyectos",
+        });
+    }
+  } catch (err) {
+    console.error("No se pudo avisar al equipo:", err.message);
+  }
+};
 
 // Helper functions para reducir complejidad
 const validateAsignacionData = (data) => {
@@ -372,7 +426,7 @@ const validateAsignacionData = (data) => {
   return { asesorIds, asesorIdPrimario };
 };
 
-const createProyecto = async (data) => {
+const createProyecto = async (conexion, data) => {
   const {
     proyectoNombre,
     empresaId,
@@ -384,7 +438,7 @@ const createProyecto = async (data) => {
   const proyectoId = `p_${Date.now()}`;
 
   // BUG FIX: había 8 '?' pero solo 7 parámetros; estado y prioridad son literales hardcodeados
-  await db.execute(
+  await conexion.execute(
     `INSERT INTO proyectos (id, titulo, descripcion, empresa_id, asesor_id, residente_id, periodo, estado, prioridad)
      VALUES (?,?,?,?,?,?,?,'propuesto','Media')`,
     [
@@ -401,19 +455,22 @@ const createProyecto = async (data) => {
   return proyectoId;
 };
 
-const assignResidentesToAsesor = async (residentesIds, asesorIdPrimario) => {
+const assignResidentesToAsesor = async (conexion, proyectoId, residentesIds, asesorIdPrimario) => {
   for (const rId of residentesIds) {
-    await db.execute("UPDATE residentes SET asesor_id = ? WHERE id = ?", [
-      asesorIdPrimario,
-      rId,
-    ]);
+    const [result] = await conexion.execute(
+      `UPDATE residentes r JOIN proyectos p ON p.id = ?
+       SET r.asesor_id = ?, r.empresa_id = COALESCE(p.empresa_id, r.empresa_id)
+       WHERE r.id = ? AND r.asesor_id IS NULL AND r.estado = 'activo'`,
+      [proyectoId, asesorIdPrimario, rId],
+    );
+    if (!result.affectedRows) throw Object.assign(new Error("El residente ya no está disponible."), { status: 409 });
   }
 };
 
-const assignAsesoresToProyecto = async (proyectoId, asesorIds) => {
+const assignAsesoresToProyecto = async (conexion, proyectoId, asesorIds) => {
   for (const aId of asesorIds) {
-    await db.execute(
-      "INSERT INTO proyecto_asesores (proyecto_id, asesor_id) VALUES (?, ?)",
+    await conexion.execute(
+      "INSERT INTO proyecto_asesores (proyecto_id, asesor_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE asesor_id = asesor_id",
       [proyectoId, aId],
     );
   }
@@ -432,9 +489,9 @@ const FECHAS_REPORTE = [
 // proyectos.periodo guarda el id del período (seed y asignación) o, en
 // proyectos registrados a mano, su nombre (ej. "Ene-Jun 2026").
 // Se busca primero por id y, si no hay, por nombre.
-const obtenerFechasPeriodo = async (periodo) => {
+const obtenerFechasPeriodo = async (conexion, periodo) => {
   if (!periodo) return null;
-  const [rows] = await db.execute(
+  const [rows] = await conexion.execute(
     `SELECT ${FECHAS_REPORTE.map(
       ([, col]) => `DATE_FORMAT(${col}, '%Y-%m-%d') AS ${col}`,
     ).join(", ")}
@@ -447,19 +504,19 @@ const obtenerFechasPeriodo = async (periodo) => {
   return rows[0] || null;
 };
 
-const createReportesForResidentes = async (residentesIds, periodo) => {
+const createReportesForResidentes = async (conexion, residentesIds, periodo) => {
   // Sin período o sin fechas definidas, fecha_limite queda NULL ("Por definir").
-  const fechasPeriodo = await obtenerFechasPeriodo(periodo);
+  const fechasPeriodo = await obtenerFechasPeriodo(conexion, periodo);
 
   for (const rId of residentesIds) {
     for (let i = 0; i < FECHAS_REPORTE.length; i++) {
       const [tipo, col] = FECHAS_REPORTE[i];
-      const [existing] = await db.execute(
+      const [existing] = await conexion.execute(
         "SELECT id FROM reportes WHERE residente_id = ? AND tipo = ?",
         [rId, tipo],
       );
       if (existing.length === 0) {
-        await db.execute(
+        await conexion.execute(
           `INSERT INTO reportes (id, residente_id, tipo, fecha_limite, estado) VALUES (?, ?, ?, ?, 'Pendiente')`,
           [`REP-${rId}-${i + 1}`, rId, tipo, fechasPeriodo?.[col] || null],
         );
@@ -471,6 +528,7 @@ const createReportesForResidentes = async (residentesIds, periodo) => {
 // ── POST /api/jefe/asignacion ─────────────────────────────────────────────────
 // Vinculación registra aquí la asignación a partir del proyecto, el residente y sus datos de periodo.
 router.post("/asignacion", ...soloJefe, async (req, res) => {
+  let conexion;
   try {
     logger.logBusinessOperation("jefe_asignacion_proyecto", req.user.id, {
       endpoint: "/asignacion",
@@ -487,94 +545,109 @@ router.post("/asignacion", ...soloJefe, async (req, res) => {
         .json({ ok: false, mensaje: "Faltan asesor o residentes." });
     }
 
+    conexion = await db.getConnection();
+    await conexion.beginTransaction();
+    await reservarCupo(conexion, asesorIdPrimario, req.body.residentesIds);
     let proyectoId;
 
     if (req.body.proyectoId) {
       // ── Usar proyecto EXISTENTE: solo actualizar asesor y residente ──
       proyectoId = req.body.proyectoId;
-      await db.execute(
-        `UPDATE proyectos SET asesor_id = ?, residente_id = ? WHERE id = ?`,
+      const [actualizado] = await conexion.execute(
+        `UPDATE proyectos SET asesor_id = ?, residente_id = ? WHERE id = ? AND residente_id IS NULL AND estado <> 'concluido'`,
         [asesorIdPrimario, req.body.residentesIds[0], proyectoId],
       );
+      if (!actualizado.affectedRows) {
+        await conexion.rollback();
+        return res.status(409).json({ ok: false, mensaje: "El proyecto ya no está disponible." });
+      }
     } else {
       // ── Flujo original: crear proyecto nuevo ──
       const { asesorIds: aIds, asesorIdPrimario: aIdP } =
         validateAsignacionData(req.body);
       asesorIds = aIds;
-      proyectoId = await createProyecto({
+      proyectoId = await createProyecto(conexion, {
         ...req.body,
         asesorIdPrimario: aIdP,
       });
     }
 
-    await assignResidentesToAsesor(req.body.residentesIds, asesorIdPrimario);
-    await assignAsesoresToProyecto(proyectoId, asesorIds);
+    await assignResidentesToAsesor(conexion, proyectoId, req.body.residentesIds, asesorIdPrimario);
+    await assignAsesoresToProyecto(conexion, proyectoId, asesorIds);
     // El período se lee del proyecto ya guardado (sirve para proyecto nuevo o existente)
-    const [[proyectoAsignado]] = await db.execute(
+    const [[proyectoAsignado]] = await conexion.execute(
       "SELECT periodo FROM proyectos WHERE id = ?",
       [proyectoId],
     );
     await createReportesForResidentes(
+      conexion,
       req.body.residentesIds,
       proyectoAsignado?.periodo || null,
     );
 
+    await conexion.commit();
     logger.logAudit("ASIGNACION_PROYECTO", req.user.id, proyectoId, {
       asesorIdPrimario,
       residentesCount: req.body.residentesIds.length,
     });
+    await avisarEquipo(req.app.get("io"), proyectoId, "Ya tienes asesor y proyecto", asesorIds);
 
     return res.json({ ok: true, id: proyectoId });
   } catch (err) {
+    if (conexion) await conexion.rollback();
+    if (err.status) return res.status(err.status).json({ ok: false, mensaje: err.message });
     logger.logAppError(err, req, { asignacion: true });
     return errorHandler(err, req, res, () => {});
+  } finally {
+    conexion?.release();
   }
 });
 
 // ── POST /api/jefe/proyectos/:id/asesores ────────────────────────────────────
+// Cambia al asesor principal. El residente del proyecto pasa con el nuevo asesor y el
+// anterior deja de tener acceso; los asesores de apoyo se conservan.
 router.post("/proyectos/:id/asesores", ...soloJefe, async (req, res) => {
   const { asesorId } = req.body;
   const proyectoId = req.params.id;
   if (!asesorId)
     return res.status(400).json({ ok: false, mensaje: "asesorId requerido." });
+  let conexion;
   try {
-    const [pRows] = await db.execute(
-      "SELECT p.id, p.titulo, u.nombre, u.apellidos FROM proyectos p LEFT JOIN asesores a ON a.id=? LEFT JOIN usuarios u ON u.id=a.usuario_id WHERE p.id=?",
-      [asesorId, proyectoId],
+    conexion = await db.getConnection();
+    await conexion.beginTransaction();
+    const [[proyecto]] = await conexion.execute(
+      "SELECT titulo, asesor_id, residente_id FROM proyectos WHERE id = ? FOR UPDATE",
+      [proyectoId],
     );
-    if (!pRows.length)
-      return res
-        .status(404)
-        .json({ ok: false, mensaje: "Proyecto no encontrado." });
+    if (!proyecto) throw Object.assign(new Error("Proyecto no encontrado."), { status: 404 });
 
-    // BUG FIX: también sincronizar tabla proyecto_asesores para que el asesor
-    // pueda usar el endpoint /solicitar-avance que verifica dicha tabla.
-    await db.execute("UPDATE proyectos SET asesor_id = ? WHERE id = ?", [
-      asesorId,
-      proyectoId,
-    ]);
-    await db.execute(
+    await reservarCupo(conexion, asesorId, proyecto.residente_id ? [proyecto.residente_id] : []);
+    await conexion.execute("UPDATE proyectos SET asesor_id = ? WHERE id = ?", [asesorId, proyectoId]);
+    if (proyecto.residente_id)
+      await conexion.execute("UPDATE residentes SET asesor_id = ? WHERE id = ?", [asesorId, proyecto.residente_id]);
+    if (proyecto.asesor_id && proyecto.asesor_id !== asesorId)
+      await conexion.execute(
+        "DELETE FROM proyecto_asesores WHERE proyecto_id = ? AND asesor_id = ?",
+        [proyectoId, proyecto.asesor_id],
+      );
+    await conexion.execute(
       "INSERT INTO proyecto_asesores (proyecto_id, asesor_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE asesor_id = asesor_id",
       [proyectoId, asesorId],
     );
+    await conexion.commit();
 
-    // Emitir evento en tiempo real para que el Asesor lo vea de inmediato
     const io = req.app.get("io");
-    if (io) {
-      io.emit("asesor_asignado", {
-        proyectoId,
-        asesorId,
-        titulo: pRows[0].titulo,
-        asesorNombre: pRows[0].nombre
-          ? `${pRows[0].nombre} ${pRows[0].apellidos}`
-          : null,
-      });
-    }
-
-    return res.json({ ok: true });
+    io?.emit("asesor_asignado", { proyectoId, asesorId });
+    if (proyecto.asesor_id !== asesorId)
+      await avisarEquipo(io, proyectoId, "Cambió tu asesor", [asesorId]);
+    return res.json({ ok: true, mensaje: "Asesor actualizado." });
   } catch (err) {
+    if (conexion) await conexion.rollback();
+    if (err.status) return res.status(err.status).json({ ok: false, mensaje: err.message });
     console.error("Error en POST /jefe/proyectos/:id/asesores:", err);
     return res.status(500).json({ ok: false, mensaje: "Error interno." });
+  } finally {
+    conexion?.release();
   }
 });
 
@@ -619,7 +692,25 @@ router.put("/proyectos/:id/aprobar-avance", ...soloJefe, async (req, res) => {
       });
     }
 
-    return res.json({ ok: true, nuevoEstado });
+    // Avisa al asesor y al residente del proyecto.
+    const [equipo] = await db.execute(
+      `SELECT a.usuario_id AS id FROM proyectos p JOIN asesores a ON a.id = p.asesor_id WHERE p.id = ?
+       UNION SELECT r.usuario_id FROM proyectos p JOIN residentes r ON r.id = p.residente_id WHERE p.id = ?`,
+      [proyectoId, proyectoId],
+    );
+    const fases = { desarrollo: "desarrollo", revision: "revisión", concluido: "concluido" };
+    for (const persona of equipo)
+      await notificarFuente(io, {
+        usuarioId: persona.id,
+        tipo: "AVANCE",
+        titulo: "El proyecto cambió de fase",
+        mensaje: `"${titulo}" pasó a ${fases[nuevoEstado]}.`,
+        icon: "trending-up",
+        actionScreen: "proyectos",
+        actionLabel: "Ver proyecto",
+      });
+
+    return res.json({ ok: true, nuevoEstado, mensaje: "Avance aprobado." });
   } catch (err) {
     console.error("Error en PUT /jefe/proyectos/:id/aprobar-avance:", err);
     return res.status(500).json({ ok: false, mensaje: "Error interno." });
@@ -777,6 +868,7 @@ router.post("/registrar-usuario", ...soloJefe, async (req, res) => {
       .status(400)
       .json({ ok: false, mensaje: "El formato del correo no es válido." });
 
+  let conexion;
   try {
     const [existing] = await db.execute(
       "SELECT id FROM usuarios WHERE correo = ?",
@@ -790,7 +882,9 @@ router.post("/registrar-usuario", ...soloJefe, async (req, res) => {
     const userId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const passHash = await bcrypt.hash(password, 10);
 
-    await db.execute(
+    conexion = await db.getConnection();
+    await conexion.beginTransaction();
+    await conexion.execute(
       `INSERT INTO usuarios (id, nombre, apellidos, correo, password_hash, rol, activo)
        VALUES (?,?,?,?,?,?,1)`,
       [
@@ -805,7 +899,7 @@ router.post("/registrar-usuario", ...soloJefe, async (req, res) => {
 
     if (rol === "residente") {
       const resId = `res_${Date.now()}`;
-      await db.execute(
+      await conexion.execute(
         `INSERT INTO residentes (id, usuario_id, num_control, carrera, semestre) VALUES (?,?,?,?,?)`,
         [
           resId,
@@ -817,22 +911,30 @@ router.post("/registrar-usuario", ...soloJefe, async (req, res) => {
       );
     } else if (rol === "asesor") {
       const asesorId = `ase_${Date.now()}`;
-      await db.execute(
+      await conexion.execute(
         `INSERT INTO asesores (id, usuario_id, departamento, num_empleado) VALUES (?,?,?,?)`,
         [asesorId, userId, departamento || null, numEmpleado?.trim() || null],
       );
     }
 
+    await conexion.commit();
     return res.json({
       ok: true,
       id: userId,
       mensaje: `${rol === "residente" ? "Residente" : "Asesor"} registrado correctamente.`,
     });
   } catch (err) {
+    if (conexion) await conexion.rollback();
+    if (err.code === "ER_DUP_ENTRY")
+      return res
+        .status(409)
+        .json({ ok: false, mensaje: "Ese correo o número de control ya está registrado." });
     console.error("Error en POST /jefe/registrar-usuario:", err);
     return res
       .status(500)
       .json({ ok: false, mensaje: "Error interno al registrar usuario." });
+  } finally {
+    conexion?.release();
   }
 });
 
@@ -1002,6 +1104,8 @@ router.get("/admin/asesores", ...soloJefe, async (req, res) => {
     const [rows] = await db.execute(
       `SELECT a.id, CONCAT(u.nombre,' ',u.apellidos) AS nombre, u.correo,
               u.activo, a.departamento, a.num_empleado, a.max_residentes,
+              (SELECT COUNT(*) FROM residentes r
+               WHERE r.asesor_id = a.id AND r.estado = 'activo') AS residentes,
               COUNT(DISTINCT p.id) AS proyectos_activos
        FROM asesores a
        JOIN usuarios u ON a.usuario_id = u.id
@@ -1328,6 +1432,8 @@ router.get("/seguimiento", ...soloJefe, async (req, res) => {
          r.id                                          AS reporteId,
          r.tipo                                        AS fase,
          r.estado                                      AS status,
+         r.calificacion,
+         DATE_FORMAT(r.fecha_limite, '%Y-%m-%d')       AS fechaLimite,
          r.fecha_entrega                               AS fecha
        FROM residentes res
        JOIN usuarios u ON res.usuario_id = u.id
@@ -1374,8 +1480,14 @@ router.get("/seguimiento", ...soloJefe, async (req, res) => {
           reportes: [],
         });
       }
-      if (row.reporteId) {
+      // Un residente con varios proyectos repite filas: cada reporte se agrega una vez.
+      if (row.reporteId && !map.get(key).reportes.some((r) => r.id === row.reporteId)) {
         map.get(key).reportes.push({
+          id: row.reporteId,
+          clave: row.fase,
+          estadoGuardado: row.status,
+          calificacion: row.calificacion === null ? null : Number(row.calificacion),
+          fechaLimite: row.fechaLimite,
           tipo: faseMap[row.fase] || row.fase,
           estado: statusMap[row.status] || row.status || "Pendiente",
           fecha: row.fecha

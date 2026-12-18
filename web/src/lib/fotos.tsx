@@ -1,28 +1,65 @@
-/** Carga las fotos autorizadas y comparte la caché entre la cabecera y el perfil. */
-
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { api } from './api'
 
-/** Fotos de perfil (GET /api/fotos/:userId, base64). Caché en memoria por sesión. */
-const cache = new Map<string, string | null>()
-const listeners = new Set<() => void>()
+function crearCache() {
+  const fotos = new Map<string, string | null>()
+  const pendientes = new Map<string, symbol>()
+  const listeners = new Set<() => void>()
 
-export function useFoto(userId: string | undefined): string | null {
-  const [, force] = useState(0)
-  useEffect(() => {
-    const on = () => force((n) => n + 1)
-    listeners.add(on)
-    if (userId && !cache.has(userId)) {
-      cache.set(userId, null)
-      void api.get<{ foto: string | null }>(`/fotos/${userId}`).then((r) => { cache.set(userId, r.body?.foto ?? null); listeners.forEach((l) => l()) })
+  function actualizar(id: string, foto: string | null) {
+    // Una escritura local invalida cualquier lectura iniciada antes de ella.
+    pendientes.delete(id)
+    fotos.set(id, foto)
+    listeners.forEach((notificar) => notificar())
+  }
+
+  async function cargar(id: string) {
+    if (fotos.has(id) || pendientes.has(id)) return
+    const solicitud = Symbol()
+    pendientes.set(id, solicitud)
+    const r = await api.get<{ foto: string | null }>('/fotos/' + encodeURIComponent(id))
+    if (pendientes.get(id) !== solicitud) return
+    pendientes.delete(id)
+    if (r.ok && r.body) actualizar(id, r.body.foto)
+  }
+
+  function suscribir(notificar: () => void) {
+    listeners.add(notificar)
+    return () => {
+      listeners.delete(notificar)
     }
-    return () => { listeners.delete(on) }
-  }, [userId])
-  return userId ? cache.get(userId) ?? null : null
+  }
+
+  return { fotos, actualizar, cargar, suscribir }
 }
 
-/** Actualiza la caché tras subir o borrar la propia foto. */
-export function setFotoCache(userId: string, foto: string | null) {
-  cache.set(userId, foto)
-  listeners.forEach((l) => l())
+const Fotos = createContext<ReturnType<typeof crearCache> | null>(null)
+
+export function FotosProvider({ children }: { children: ReactNode }) {
+  const [cache] = useState(crearCache)
+  return <Fotos.Provider value={cache}>{children}</Fotos.Provider>
+}
+
+function useCache() {
+  const cache = useContext(Fotos)
+  if (!cache) throw new Error('Se requiere FotosProvider')
+  return cache
+}
+
+export function useActualizarFoto() {
+  return useCache().actualizar
+}
+
+export function useFoto(id: string | undefined) {
+  const cache = useCache()
+  useEffect(() => {
+    if (!id) return
+    const cargar = () => {
+      void cache.cargar(id)
+    }
+    cargar()
+    window.addEventListener('online', cargar)
+    return () => window.removeEventListener('online', cargar)
+  }, [cache, id])
+  return useSyncExternalStore(cache.suscribir, () => (id ? (cache.fotos.get(id) ?? null) : null))
 }
