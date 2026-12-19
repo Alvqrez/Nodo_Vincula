@@ -1,6 +1,7 @@
 {
   "name": "vinculatec-backend",
   "version": "1.0.0",
+  "license": "UNLICENSED",
   "description": "Backend Node.js + Express + MySQL para VinculaTec",
   "main": "server.js",
   "scripts": {

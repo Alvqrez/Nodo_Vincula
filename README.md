@@ -1,6 +1,6 @@
 # Nodo Vincula
 
-Aplicación de seguimiento de residencias profesionales del Instituto Tecnológico de Veracruz. El residente entrega reportes y consulta su avance.
+Aplicación para dar seguimiento a las residencias profesionales del Instituto Tecnológico de Veracruz. El residente entrega reportes y consulta su avance, el asesor los revisa y califica, y la Jefatura de Vinculación administra períodos, empresas, proyectos y equipos.
 
 El proyecto tiene un único cliente web en `web/` y una API en `backend/`. Cada carpeta tiene sus propias dependencias. Puedes ejecutar la web sin instalar Expo.
 
@@ -37,28 +37,29 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-Abre la dirección que Vite muestra en `Local:` y añade `/prototipo/residente`. Puedes explorar «Mi residencia» y cambiar de escenario con datos ficticios. La demo funciona sin iniciar sesión ni configurar MySQL.
+Abre la dirección que Vite muestra en `Local:` y añade `/prototipo/residente`, `/prototipo/asesor` o `/prototipo/jefe` para ver el Inicio de cada rol con datos ficticios. La demo funciona sin iniciar sesión ni configurar MySQL.
 
 ## Mapa del proyecto
 
 | Ruta | Qué contiene |
 | --- | --- |
-| [web/](web/) | Cliente web con React, TypeScript y Vite. La pantalla «Mi residencia» destaca el siguiente paso del expediente. |
+| [web/](web/) | Cliente web con React, TypeScript, Vite y Tailwind. Tiene las pantallas de los tres roles, la portada y la demo con datos ficticios. |
 | [backend/](backend/) | API Express, avisos mediante Socket.IO y conexión a MySQL con `mysql2`. |
 | [backend/schema.sql](backend/schema.sql) y [backend/migrations/](backend/migrations/) | Esquema inicial y cambios incrementales de la base. |
 | [doc/adr/](doc/adr/) | Registros de decisiones de arquitectura. |
+| [LICENSE](LICENSE) | Licencia: todos los derechos reservados. |
 
 ## Funciones disponibles por rol
 
 Todos los roles tienen acceso a calendario, perfil y avisos.
 
-| Rol | Estado de la interfaz web |
+| Rol | Qué puede hacer |
 | --- | --- |
-| Residente | Puede consultar su avance, registrar la fuente del proyecto y entregar reportes. |
-| Asesor | Consulta proyectos, solicita avances, revisa archivos, califica y devuelve entregas con observaciones. |
-| Jefatura de Vinculación | Administra cuentas, períodos, empresas y proyectos. Asigna equipos, valida fuentes y consulta el seguimiento y las estadísticas. |
+| Residente | Consulta su avance y los requisitos de acreditación, registra la fuente del proyecto y entrega el reporte preliminar, los tres parciales y el final. |
+| Asesor | Ve un resumen con lo pendiente y una bandeja de entregas por revisar. Al abrir una entrega la acepta con una calificación entera de 0 a 100 o pide cambios con un motivo obligatorio. También consulta sus proyectos y agenda citas. |
+| Jefatura de Vinculación | Su Inicio muestra primero las decisiones pendientes. Administra cuentas, períodos y empresas, y sigue los proyectos en un tablero por fase. Asigna asesor y equipo en una sola página, valida fuentes y consulta el seguimiento y las estadísticas. |
 
-La API conserva las operaciones de asesor y Jefatura. Para consultar cómo las implementaba el cliente Expo retirado, revisa la [versión anterior en GitHub](https://github.com/Alvqrez/Nodo_Vincula/tree/backup/pre-eliminacion-expo).
+Cada asesor tiene un cupo de residentes. Cuando se llena, la API rechaza nuevas asignaciones con un error 409. Los avisos de revisión, asignación y cambios se guardan en la base, así que llegan aunque la persona no esté conectada.
 
 ## Cómo leer el código
 
@@ -76,7 +77,7 @@ En la descarga, fíjate en las dos preguntas que hace el servidor. Primero valid
 
 ### Dónde buscar en la web y el servidor
 
-- **Web Vite** · [app/](web/src/app/) contiene el acceso, la navegación y las rutas autenticadas. [pantallas/](web/src/pantallas/) contiene las vistas. [lib/](web/src/lib/) reúne las peticiones y los datos compartidos. [landing/](web/src/landing/) es la portada y [prototipo/](web/src/prototipo/) es la demo con datos ficticios.
+- **Web Vite** · [app/](web/src/app/) contiene el acceso, la navegación y las rutas autenticadas. [pantallas/](web/src/pantallas/) contiene las vistas, separadas por rol: `residente/`, `asesor/`, `jefe/`, `compartidas/` y `gestion/` (piezas que comparten asesor y Jefatura). [lib/](web/src/lib/) reúne las peticiones y los datos compartidos. [landing/](web/src/landing/) es la portada y [prototipo/](web/src/prototipo/) es la demo con datos ficticios.
 - **Servidor** · [routes/](backend/routes/) define las operaciones HTTP. [middleware.js](backend/middleware.js) verifica sesión y rol. [middleware/](backend/middleware/) valida datos de entrada. [utils/](backend/utils/) comparte reglas y operaciones entre rutas. [test/](backend/test/) verifica comportamientos con datos simulados.
 - **Datos** · [schema.sql](backend/schema.sql) define las tablas iniciales. [migrations/](backend/migrations/) actualiza bases que ya existen. [seed.js](backend/seed.js) y [seedVacia.js](backend/seedVacia.js) cargan datos ficticios en una base preparada.
 
@@ -86,7 +87,7 @@ En la descarga, fíjate en las dos preguntas que hace el servidor. Primero valid
 | --- | --- |
 | `package.json` y `package-lock.json` | Cada paquete declara sus comandos y dependencias en el primero. npm mantiene las versiones exactas en el segundo. Cada carpeta, `backend/` y `web/`, tiene su propio par. |
 | `web/tsconfig.json` | Configuración de TypeScript del cliente web. |
-| `web/public/` | Recursos públicos de Vite. |
+| `web/public/` | Recursos públicos de Vite, como el ícono de la pestaña. |
 | `node_modules/`, `logs/` y `backend/uploads/` | Contienen dependencias instaladas, registros del servidor y archivos subidos. Se generan o se llenan durante la instalación y el uso. |
 | `.gitignore` | Define qué archivos locales quedan fuera de Git, como variables de entorno, dependencias, logs y reportes subidos. |
 
@@ -106,6 +107,8 @@ Usa Node.js 22 y MySQL 8.0. Prepara una instancia aislada de MySQL con datos fic
    PORT=3001
    NODE_ENV=development
    ```
+
+   `CORS_ORIGINS` y `LOG_LEVEL` son opcionales. Nunca subas `.env` al repositorio.
 
 2. Desde `backend`, instala las dependencias con `npm.cmd ci` en PowerShell o `npm ci` en Git Bash o WSL. El siguiente comando funciona en las tres terminales con el cliente MySQL instalado y pide la contraseña de MySQL:
 
@@ -177,16 +180,23 @@ La pantalla Seguimiento reúne los requisitos de inicio, la duración y la refer
 - Las fotos de perfil se pueden consultar desde la propia cuenta o desde la cuenta del asesor asignado al residente.
 - Socket.IO valida la sesión y asigna las salas en el servidor. Cierra la conexión cuando vence el token. El cliente web envía el token de descarga únicamente al origen de la API.
 - Los reportes admiten PDF y DOCX de hasta 10 MB. El backend valida la extensión y la firma inicial. Si falla el registro antes de confirmar la transacción, intenta limpiar el archivo nuevo.
-- Git excluye archivos de entorno, documentos subidos y logs locales. Para producción, configura los orígenes permitidos en `CORS_ORIGINS`.
+- Git excluye archivos de entorno, documentos subidos, logs locales y la carpeta `.expo/` que dejó el cliente anterior. Para producción, configura los orígenes permitidos en `CORS_ORIGINS`.
+- La API limita las peticiones por dirección IP: 300 cada 15 minutos en general y 20 en el inicio de sesión. Si varias personas comparten red, pueden llegar al límite.
 
 ## Verificar cambios
 
-Desde la raíz, con las dependencias del backend instaladas:
+Desde la raíz, con las dependencias del backend instaladas, corre las cuatro pruebas del backend:
 
 ```sh
 node --test backend/test/acceso.test.js
 ```
 
-Desde `web`, ejecuta `npm.cmd run build` en PowerShell o `npm run build` en Git Bash o WSL. Las pruebas automatizadas usan una base simulada. Con MySQL de prueba, verifica la entrega y descarga con una cuenta de residente. Desde la cuenta del asesor asignado, abre Revisión y comprueba que el residente reciba la evaluación.
+Desde `web`, ejecuta `npm.cmd run build` en PowerShell o `npm run build` en Git Bash o WSL. Las pruebas automatizadas usan una base simulada. Con MySQL de prueba, verifica la entrega y descarga con una cuenta de residente. Desde la cuenta del asesor asignado, abre Revisión, acepta o devuelve la entrega y comprueba que el residente reciba el aviso. Después entra como Jefatura y revisa que el tablero de proyectos muestre el cambio.
 
-Proyecto de uso académico interno del Departamento de Sistemas del TecNM. Pulido editorial con [Unslop, de Damir Sokolovsky](https://heydamir.design/unslop).
+## Licencia
+
+Copyright © 2026 Alvqrez y colaboradores de NODO Vincula. **Todos los derechos reservados.**
+
+Este software solo se usa dentro del Instituto Tecnológico de Veracruz. Si alguien más quiere usarlo, copiarlo o adaptarlo, primero debe contactar a los titulares en alvqrez.dev@gmail.com y esperar su autorización por escrito. Que el repositorio sea visible no concede ningún permiso de uso. El texto completo está en [LICENSE](LICENSE).
+
+Pulido editorial con [Unslop, de Damir Sokolovsky](https://heydamir.design/unslop).
